@@ -1,22 +1,28 @@
 :root {
-  --bg: #0c0e13;
-  --surface: #13161e;
-  --surface-raised: #191d28;
-  --surface-hover: #1f2431;
-  --border: #252b39;
-  --border-strong: #353e52;
-  --text: #f1f3f8;
-  --text-muted: #939db0;
-  --text-dim: #697387;
-  --accent: #f59e0b;
-  --accent-hover: #fbbf24;
-  --accent-ink: #111318;
+  --bg: #090b10;
+  --surface: #11151d;
+  --surface-raised: #171c27;
+  --surface-hover: #1d2331;
+  --border: #232938;
+  --border-strong: #323a4e;
+  --text: #f3f5f9;
+  --text-muted: #98a2b6;
+  --text-dim: #677287;
+  --accent: #3b82f6;
+  --accent-solid: #2563eb;
+  --accent-hover: #3b82f6;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(59, 130, 246, 0.12);
+  --accent-border: rgba(59, 130, 246, 0.34);
+  --info-bg: rgba(59, 130, 246, 0.10);
+  --info-border: rgba(59, 130, 246, 0.30);
+  --info-text: #bfdbfe;
   --success: #10b981;
   --danger: #ef4444;
-  --warn-bg: rgba(245, 158, 11, 0.1);
-  --warn-border: rgba(245, 158, 11, 0.35);
-  --err-bg: rgba(239, 68, 68, 0.12);
-  --err-border: rgba(239, 68, 68, 0.4);
+  --warn-bg: rgba(245, 158, 11, 0.10);
+  --warn-border: rgba(245, 158, 11, 0.32);
+  --err-bg: rgba(239, 68, 68, 0.11);
+  --err-border: rgba(239, 68, 68, 0.38);
   --radius: 10px;
   --font-sans: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'Cascadia Mono', 'Consolas', ui-monospace, SFMono-Regular, monospace;
@@ -31,7 +37,7 @@
 }
 
 ::selection {
-  background: rgba(245, 158, 11, 0.28);
+  background: rgba(59, 130, 246, 0.30);
   color: var(--text);
 }
 
@@ -111,8 +117,9 @@ html, body {
   width: 34px;
   height: 34px;
   border-radius: 8px;
-  background: var(--accent);
+  background: var(--accent-solid);
   color: var(--accent-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
 .brand h1 {
@@ -256,7 +263,7 @@ html, body {
 }
 
 .engine-pill.fallback .status-dot {
-  background: var(--accent);
+  background: #60a5fa;
 }
 
 .ghost-link {
@@ -403,10 +410,11 @@ button {
   padding: 0 16px;
   border: 0;
   border-radius: 8px;
-  background: var(--accent);
+  background: var(--accent-solid);
   color: var(--accent-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
   transition: background-color 0.15s, opacity 0.15s;
   white-space: nowrap;
@@ -505,9 +513,9 @@ button {
 }
 
 .feedback-bar.loading {
-  color: var(--accent-hover);
-  border-color: var(--warn-border);
-  background: var(--warn-bg);
+  color: var(--info-text);
+  border-color: var(--info-border);
+  background: var(--info-bg);
 }
 
 .preview-drawer {
@@ -645,8 +653,8 @@ button {
 }
 
 .chip.active {
-  background: var(--surface-hover);
-  border-color: var(--border-strong);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
   color: var(--text);
 }
 
@@ -656,7 +664,7 @@ button {
 }
 
 .chip.active .chip-count {
-  color: var(--accent);
+  color: #93c5fd;
 }
 
 .toolbar-right {
@@ -704,7 +712,7 @@ button {
 }
 
 .video-row.selected {
-  background: rgba(245, 158, 11, 0.06);
+  background: rgba(59, 130, 246, 0.07);
 }
 
 .row-check {
@@ -821,7 +829,9 @@ button {
 }
 
 .badge.format {
-  color: var(--text);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: #93c5fd;
   text-transform: uppercase;
 }
 
