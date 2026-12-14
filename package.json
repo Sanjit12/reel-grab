@@ -1,0 +1,14 @@
+{
+  "name": "reelgrab",
+  "version": "1.0.0",
+  "description": "Web app for discovering, selecting, previewing, and downloading videos from web pages using Chrome DevTools Protocol.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "build": "node scripts/build-pages.mjs",
+    "test": "node --test test/app.test.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

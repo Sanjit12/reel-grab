@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ReelGrab — Web Page Video Inspector & Downloader</title>
+  <link rel="stylesheet" href="./styles.css?v=3" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2.5" y="4.5" width="19" height="15" rx="2.5" />
+            <polygon points="10 9 16 12 10 15 10 9" fill="currentColor" stroke="none" />
+          </svg>
+        </span>
+        <h1>ReelGrab</h1>
+      </div>
+
+      <div class="topbar-meta">
+        <button type="button" id="engine-status" class="engine-pill" title="Configure backend connection or static mode">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="engine-status-text">Checking engine…</span>
+        </button>
+        <a href="./demo/" target="_blank" rel="noopener" class="ghost-link">Open Demo Page</a>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section id="backend-panel" class="backend-panel" hidden aria-label="Backend connection settings">
+        <div class="backend-row">
+          <div class="backend-copy">
+            <strong>Backend Server Connection</strong>
+            <span>
+              In static GitHub Pages mode, same-origin/CORS-enabled pages and pasted HTML work directly in the browser.
+              Connect a local (<code>http://127.0.0.1:3456</code>) or hosted ReelGrab Node backend to enable headless Chrome DevTools scanning and cross-origin streaming downloads.
+            </span>
+          </div>
+          <form id="backend-form" class="backend-form">
+            <label for="backend-url-input" class="sr-only">Backend API URL</label>
+            <input
+              id="backend-url-input"
+              type="url"
+              placeholder="http://127.0.0.1:3456 (leave empty for Static Mode)"
+              spellcheck="false"
+            />
+            <button type="submit" class="secondary-btn small">Connect</button>
+            <button type="button" id="backend-clear-btn" class="text-btn">Use Static Mode</button>
+          </form>
+        </div>
+      </section>
+
+      <section class="scanner-panel" aria-label="Page URL scanner">
+        <form id="scan-form" class="scan-form" novalidate>
+          <div class="url-input-wrap">
+            <span class="input-icon" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="7.5" />
+                <line x1="16.5" y1="16.5" x2="21" y2="21" />
+              </svg>
+            </span>
+            <label for="url-input" class="sr-only">Web page URL</label>
+            <input
+              id="url-input"
+              type="url"
+              placeholder="Paste a web page URL (e.g. https://example.com/videos)"
+              autocomplete="url"
+              spellcheck="false"
+              required
+            />
+            <button type="button" id="clear-url-btn" class="icon-btn" title="Clear URL" hidden aria-label="Clear URL">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </svg>
+            </button>
+          </div>
+
+          <div class="scan-controls">
+            <div class="segmented" role="radiogroup" aria-label="Scan mode">
+              <button type="button" class="seg-btn active" data-mode="auto" aria-pressed="true" title="Use Chrome DevTools Protocol when backend is connected">
+                Chrome DevTools
+              </button>
+              <button type="button" class="seg-btn" data-mode="fast" aria-pressed="false" title="Fast HTML extraction">
+                Fast HTML
+              </button>
+            </div>
+
+            <label class="toggle-check" title="Also include direct video file links (&lt;a href&gt;)">
+              <input type="checkbox" id="include-links-check" checked />
+              <span>Direct links</span>
+            </label>
+
+            <button type="submit" id="scan-btn" class="primary-btn">
+              <span class="btn-label">Scan Page</span>
+            </button>
+
+            <button type="button" id="try-demo-btn" class="secondary-btn" title="Scan the built-in multi-video demo gallery">
+              Try Demo
+            </button>
+
+            <button type="button" id="toggle-paste-btn" class="text-btn" title="Paste page HTML source directly (works offline / without a backend)">
+              Paste HTML
+            </button>
+          </div>
+        </form>
+
+        <div id="paste-html-drawer" class="paste-drawer" hidden>
+          <div class="paste-header">
+            <label for="paste-base-url" class="sr-only">Source page URL (optional)</label>
+            <input
+              id="paste-base-url"
+              type="url"
+              placeholder="Source page URL (optional, used to resolve relative video paths)"
+              spellcheck="false"
+            />
+            <button type="button" id="extract-html-btn" class="secondary-btn small">Extract from HTML</button>
+          </div>
+          <label for="paste-html-input" class="sr-only">Page HTML markup</label>
+          <textarea
+            id="paste-html-input"
+            rows="5"
+            placeholder="Paste raw page HTML source here (Ctrl+U -> Copy on any page)…"
+            spellcheck="false"
+          ></textarea>
+        </div>
+
+        <div id="scan-feedback" class="feedback-bar" role="status" aria-live="polite" hidden></div>
+      </section>
+
+      <section id="preview-drawer" class="preview-drawer" hidden aria-label="Video preview">
+        <div class="preview-header">
+          <div class="preview-title-group">
+            <strong id="preview-title">Preview</strong>
+            <span id="preview-meta" class="mono-meta"></span>
+          </div>
+          <div class="preview-actions">
+            <button type="button" id="preview-download-btn" class="secondary-btn small">Download This Video</button>
+            <button type="button" id="close-preview-btn" class="icon-btn" aria-label="Close preview" title="Close preview">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div class="preview-player-wrap">
+          <video id="preview-video" controls playsinline preload="metadata"></video>
+        </div>
+      </section>
+
+      <section id="results-section" class="results-section" hidden>
+        <div class="results-summary">
+          <div class="page-summary">
+            <h2 id="scanned-page-title">Discovered Videos</h2>
+            <p id="scanned-page-meta" class="mono-meta"></p>
+          </div>
+
+          <div class="batch-actions">
+            <span id="selection-summary" class="selection-summary">0 selected</span>
+            <button type="button" id="download-selected-btn" class="primary-btn" disabled>
+              Download Selected
+            </button>
+            <button type="button" id="download-zip-btn" class="secondary-btn" disabled title="Bundle all selected videos into a single .zip download">
+              Download .zip
+            </button>
+          </div>
+        </div>
+
+        <div id="warnings-box" class="warnings-box" hidden></div>
+
+        <div class="toolbar">
+          <div class="filter-chips" role="tablist" aria-label="Format filter">
+            <button type="button" class="chip active" data-filter="all">All <span class="chip-count" data-count="all">0</span></button>
+            <button type="button" class="chip" data-filter="mp4">MP4 <span class="chip-count" data-count="mp4">0</span></button>
+            <button type="button" class="chip" data-filter="webm">WebM <span class="chip-count" data-count="webm">0</span></button>
+            <button type="button" class="chip" data-filter="stream">Streams <span class="chip-count" data-count="stream">0</span></button>
+          </div>
+
+          <div class="toolbar-right">
+            <div class="search-wrap">
+              <label for="filter-input" class="sr-only">Filter videos</label>
+              <input id="filter-input" type="search" placeholder="Filter by name or URL…" />
+            </div>
+            <button type="button" id="select-all-btn" class="text-btn">Select All</button>
+            <button type="button" id="select-none-btn" class="text-btn">Clear</button>
+          </div>
+        </div>
+
+        <div id="video-list" class="video-list" role="list"></div>
+      </section>
+
+      <section id="empty-state" class="empty-state">
+        <div class="empty-inner">
+          <div class="empty-icon" aria-hidden="true">
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5v-9Z" />
+              <path d="M10 9.5 15.5 12 10 14.5v-5Z" />
+            </svg>
+          </div>
+          <h2>Inspect any web page for downloadable videos</h2>
+          <p>
+            Paste a URL above to extract <code>&lt;video&gt;</code> elements, metadata, and media links.
+            When connected to a ReelGrab backend, Chrome DevTools Protocol also captures JavaScript-injected players and live network streams.
+          </p>
+          <div class="empty-actions">
+            <button type="button" id="empty-demo-btn" class="primary-btn">Scan Built-in Demo Page</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="./app.js?v=3"></script>
+</body>
+</html>
