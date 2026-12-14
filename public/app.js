@@ -1,4 +1,5 @@
 import { buildZipBlob } from './shared/browser-zip.js';
+import { parseM3u8 } from './shared/hls-parser.js';
 import { extractVideosFromHtml } from './shared/html-extractor.js';
 import {
   deriveFilenameFromUrl,
@@ -504,6 +505,9 @@ function renderVideoList() {
     } else if (prog?.status === 'downloading') {
       dlBtn.disabled = true;
       dlBtn.textContent = 'Downloading…';
+    } else if (video.isHlsDownloadable) {
+      dlBtn.textContent = prog?.status === 'done' ? 'Download Again' : 'Download Stream';
+      dlBtn.addEventListener('click', () => downloadSingleVideo(video));
     } else if (video.isStream) {
       dlBtn.textContent = 'Save Playlist';
       dlBtn.addEventListener('click', () => downloadSingleVideo(video));
@@ -636,14 +640,60 @@ async function downloadSingleVideo(video) {
   renderVideoList();
 
   const endpoint = state.backendAvailable
-    ? apiUrl(
-        `/api/download?url=${encodeURIComponent(video.url)}&filename=${encodeURIComponent(
-          video.filename,
-        )}&referer=${encodeURIComponent(state.finalUrl)}`,
-      )
+    ? video.isHlsDownloadable
+      ? apiUrl(
+          `/api/download-hls?url=${encodeURIComponent(video.url)}&filename=${encodeURIComponent(
+            video.filename,
+          )}&referer=${encodeURIComponent(state.finalUrl)}`,
+        )
+      : apiUrl(
+          `/api/download?url=${encodeURIComponent(video.url)}&filename=${encodeURIComponent(
+            video.filename,
+          )}&referer=${encodeURIComponent(state.finalUrl)}`,
+        )
     : video.url;
 
   try {
+    // In Static Mode, if this is an unencrypted CORS-enabled HLS .m3u8 playlist, assemble segments in-browser
+    if (!state.backendAvailable && video.isStream && /\.m3u8(\?|$)/i.test(video.url)) {
+      const mRes = await fetch(video.url);
+      if (!mRes.ok) throw new Error(`HTTP ${mRes.status}`);
+      let mUrl = mRes.url || video.url;
+      let parsed = parseM3u8(await mRes.text(), mUrl);
+      if (parsed.type === 'master' && parsed.variants.length > 0) {
+        const cRes = await fetch(parsed.variants[0].url);
+        if (!cRes.ok) throw new Error(`HTTP ${cRes.status}`);
+        mUrl = cRes.url || parsed.variants[0].url;
+        parsed = parseM3u8(await cRes.text(), mUrl);
+      }
+      if (parsed.encrypted) {
+        throw new Error(`Encrypted HLS (${parsed.encryptionMethod}) is not supported`);
+      }
+      if (parsed.segments.length > 0) {
+        const segUrls = parsed.initSegmentUrl ? [parsed.initSegmentUrl, ...parsed.segments] : parsed.segments;
+        const parts = [];
+        for (let i = 0; i < segUrls.length; i++) {
+          const sRes = await fetch(segUrls[i]);
+          if (!sRes.ok) throw new Error(`Segment HTTP ${sRes.status}`);
+          parts.push(new Uint8Array(await sRes.arrayBuffer()));
+          const pct = Math.min(99, Math.round(((i + 1) / segUrls.length) * 100));
+          state.progressById.set(video.id, { status: 'downloading', percent: pct, text: `${pct}% (${i + 1}/${segUrls.length})` });
+          renderVideoList();
+        }
+        const ext = parsed.initSegmentUrl ? '.mp4' : '.ts';
+        const outName = video.filename.replace(/\.m3u8$/i, ext);
+        const blob = new Blob(parts, { type: parsed.initSegmentUrl ? 'video/mp4' : 'video/mp2t' });
+        triggerBlobDownload(blob, outName.toLowerCase().endsWith(ext) ? outName : `${outName}${ext}`);
+        state.progressById.set(video.id, {
+          status: 'done',
+          percent: 100,
+          text: `Saved · ${formatBytes(blob.size)}`,
+        });
+        renderVideoList();
+        return;
+      }
+    }
+
     const { bytes, mime } = await fetchStreamToBytes(endpoint, video, (received, total) => {
       const pct = total > 0 ? Math.min(99, Math.round((received / total) * 100)) : 50;
       const text = total > 0 ? `${pct}% · ${formatBytes(received)}` : formatBytes(received);
@@ -830,6 +880,17 @@ async function runScan(targetUrl) {
   );
 
   try {
+    const normalizedCheck = trimmed.startsWith('http') ? trimmed : `https://${trimmed}`;
+    let parsedTargetHost = '';
+    try {
+      parsedTargetHost = new URL(normalizedCheck).hostname.toLowerCase();
+    } catch {}
+    if (/(^|\.)youtube\.com$|(^|\.)youtu\.be$/i.test(parsedTargetHost)) {
+      throw new Error(
+        'YouTube videos cannot be downloaded with ReelGrab: YouTube uses split/protected MSE blob streams, anti-bot tokens, and prohibits downloading under its Terms of Service. Try a page with direct HTML5 videos (<video>, .mp4, .webm) or unencrypted HLS (.m3u8) streams.',
+      );
+    }
+
     let data;
     if (state.backendAvailable) {
       const res = await fetch(apiUrl('/api/scan'), {

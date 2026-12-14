@@ -11,6 +11,7 @@ import {
   renderDemoPageHtml,
   renderDemoPosterSvg,
 } from './lib/demo-media.js';
+import { streamHlsToResponse } from './lib/hls-downloader.js';
 import { scanWithHtml } from './lib/html-scanner.js';
 import {
   deriveFilenameFromUrl,
@@ -410,6 +411,26 @@ export function createServer() {
 
       if (pathname === '/api/download' && (req.method === 'GET' || req.method === 'HEAD')) {
         await handleProxyMedia(req, res, reqUrl, true);
+        return;
+      }
+
+      if (pathname === '/api/download-hls' && req.method === 'GET') {
+        const target = validateHttpUrl(reqUrl.searchParams.get('url'));
+        if (!target) {
+          sendJson(res, 400, { error: 'Invalid or missing HLS playlist URL' });
+          return;
+        }
+        const referer = reqUrl.searchParams.get('referer') || '';
+        const filename = reqUrl.searchParams.get('filename') || 'stream.ts';
+        try {
+          await streamHlsToResponse(res, { url: target, referer, filename });
+        } catch (hlsErr) {
+          if (!res.headersSent) {
+            sendJson(res, 422, { error: hlsErr.message || 'Could not download HLS stream' });
+          } else if (!res.writableEnded) {
+            res.end();
+          }
+        }
         return;
       }
 

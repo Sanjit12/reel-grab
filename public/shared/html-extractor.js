@@ -50,76 +50,7 @@ export function extractVideosFromHtml(html, baseUrl, options = {}) {
   const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const pageTitle = titleMatch ? decodeHtmlEntities(titleMatch[1].replace(/\s+/g, ' ').trim()) : '';
 
-  const videoBlockRegex = /<video\b([^>]*)>([\s\S]*?)<\/video>/gi;
-  let vm;
-  while ((vm = videoBlockRegex.exec(html)) !== null) {
-    const vAttrs = parseAttributes(vm[1]);
-    const inner = vm[2];
-    const poster = resolveUrl(vAttrs.poster, baseUrl);
-    const label = vAttrs.title || vAttrs['aria-label'] || '';
-
-    if (vAttrs.src) {
-      const resolved = resolveUrl(vAttrs.src, baseUrl);
-      if (resolved) {
-        const isBlob = resolved.startsWith('blob:');
-        candidates.push({
-          url: resolved,
-          title: label || pageTitle,
-          poster,
-          mimeType: inferMimeFromUrl(resolved),
-          source: 'DOM <video>',
-          isBlobOnly: isBlob,
-          isDrm: false,
-        });
-      }
-    }
-
-    const sourceRegex = /<source\b([^>]*)>/gi;
-    let sm;
-    while ((sm = sourceRegex.exec(inner)) !== null) {
-      const sAttrs = parseAttributes(sm[1]);
-      const resolved = resolveUrl(sAttrs.src, baseUrl);
-      if (resolved) {
-        const isBlob = resolved.startsWith('blob:');
-        candidates.push({
-          url: resolved,
-          title: label || sAttrs.label || pageTitle,
-          poster,
-          mimeType: (sAttrs.type || '').split(';')[0].trim().toLowerCase() || inferMimeFromUrl(resolved),
-          source: 'DOM <source>',
-          isBlobOnly: isBlob,
-          isDrm: false,
-        });
-      }
-    }
-  }
-
-  const metaRegex = /<meta\b([^>]*)>/gi;
-  let mm;
-  while ((mm = metaRegex.exec(html)) !== null) {
-    const mAttrs = parseAttributes(mm[1]);
-    const prop = (mAttrs.property || mAttrs.name || '').toLowerCase();
-    if (
-      prop === 'og:video' ||
-      prop === 'og:video:url' ||
-      prop === 'og:video:secure_url' ||
-      prop === 'twitter:player:stream'
-    ) {
-      const resolved = resolveUrl(mAttrs.content, baseUrl);
-      if (resolved && !resolved.startsWith('blob:')) {
-        candidates.push({
-          url: resolved,
-          title: pageTitle,
-          poster: '',
-          mimeType: inferMimeFromUrl(resolved),
-          source: 'Meta Tag',
-          isBlobOnly: false,
-          isDrm: false,
-        });
-      }
-    }
-  }
-
+  // Extract JSON-LD VideoObject before stripping <script> tags
   const ldRegex = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
   let lm;
   while ((lm = ldRegex.exec(html)) !== null) {
@@ -160,10 +91,87 @@ export function extractVideosFromHtml(html, baseUrl, options = {}) {
     }
   }
 
+  // Strip <script> and <style> blocks so JS template strings aren't misread as DOM tags
+  const markup = html
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '');
+
+  const videoBlockRegex = /<video\b([^>]*)>([\s\S]*?)<\/video>/gi;
+  let vm;
+  while ((vm = videoBlockRegex.exec(markup)) !== null) {
+    const vAttrs = parseAttributes(vm[1]);
+    const inner = vm[2];
+    const poster = resolveUrl(vAttrs.poster || vAttrs['data-poster'], baseUrl);
+    const label = vAttrs.title || vAttrs['aria-label'] || '';
+
+    const rawVideoSrc = vAttrs.src || vAttrs['data-src'] || vAttrs['data-video-src'] || vAttrs['data-mp4'] || vAttrs['data-hls'];
+    if (rawVideoSrc) {
+      const resolved = resolveUrl(rawVideoSrc, baseUrl);
+      if (resolved) {
+        const isBlob = resolved.startsWith('blob:');
+        candidates.push({
+          url: resolved,
+          title: label || pageTitle,
+          poster,
+          mimeType: inferMimeFromUrl(resolved),
+          source: 'DOM <video>',
+          isBlobOnly: isBlob,
+          isDrm: false,
+        });
+      }
+    }
+
+    const sourceRegex = /<source\b([^>]*)>/gi;
+    let sm;
+    while ((sm = sourceRegex.exec(inner)) !== null) {
+      const sAttrs = parseAttributes(sm[1]);
+      const rawSrc = sAttrs.src || sAttrs['data-src'];
+      const resolved = resolveUrl(rawSrc, baseUrl);
+      if (resolved) {
+        const isBlob = resolved.startsWith('blob:');
+        candidates.push({
+          url: resolved,
+          title: label || sAttrs.label || pageTitle,
+          poster,
+          mimeType: (sAttrs.type || '').split(';')[0].trim().toLowerCase() || inferMimeFromUrl(resolved),
+          source: 'DOM <source>',
+          isBlobOnly: isBlob,
+          isDrm: false,
+        });
+      }
+    }
+  }
+
+  const metaRegex = /<meta\b([^>]*)>/gi;
+  let mm;
+  while ((mm = metaRegex.exec(markup)) !== null) {
+    const mAttrs = parseAttributes(mm[1]);
+    const prop = (mAttrs.property || mAttrs.name || '').toLowerCase();
+    if (
+      prop === 'og:video' ||
+      prop === 'og:video:url' ||
+      prop === 'og:video:secure_url' ||
+      prop === 'twitter:player:stream'
+    ) {
+      const resolved = resolveUrl(mAttrs.content, baseUrl);
+      if (resolved && !resolved.startsWith('blob:')) {
+        candidates.push({
+          url: resolved,
+          title: pageTitle,
+          poster: '',
+          mimeType: inferMimeFromUrl(resolved),
+          source: 'Meta Tag',
+          isBlobOnly: false,
+          isDrm: false,
+        });
+      }
+    }
+  }
+
   if (includeLinks) {
     const anchorRegex = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
     let am;
-    while ((am = anchorRegex.exec(html)) !== null) {
+    while ((am = anchorRegex.exec(markup)) !== null) {
       const aAttrs = parseAttributes(am[1]);
       const resolved = resolveUrl(aAttrs.href, baseUrl);
       if (resolved && isVideoLikeUrl(resolved)) {

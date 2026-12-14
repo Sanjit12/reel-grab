@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
 import { createServer } from '../server.js';
 import { getDemoVideoBuffer } from '../lib/demo-media.js';
 import { buildZipBlob } from '../public/shared/browser-zip.js';
+import { parseM3u8 } from '../public/shared/hls-parser.js';
+import { extractVideosFromHtml } from '../public/shared/html-extractor.js';
 
 let server;
 let baseUrl;
@@ -173,4 +176,86 @@ test('public assets use relative paths for subpath hosting on github.io', () => 
   assert.match(html, /href="\.\/styles\.css/);
   assert.match(html, /src="\.\/app\.js/);
   assert.match(html, /href="\.\/demo\/"/);
+});
+
+test('extractVideosFromHtml supports data-src and ignores script template strings', () => {
+  const html = `
+    <title>Test Gallery</title>
+    <video data-src="/assets/lazy.mp4" data-poster="/assets/p.jpg" title="Lazy Clip"></video>
+    <script>const tpl = '<video src="/fake-in-script.mp4"></video>';</script>
+  `;
+  const res = extractVideosFromHtml(html, 'https://example.com/page');
+  assert.equal(res.candidates.length, 1);
+  assert.equal(res.candidates[0].url, 'https://example.com/assets/lazy.mp4');
+  assert.equal(res.candidates[0].poster, 'https://example.com/assets/p.jpg');
+});
+
+test('parseM3u8 parses master variants and detects encrypted media playlists', () => {
+  const master = parseM3u8(
+    `#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360
+low/index.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1280x720
+high/index.m3u8`,
+    'https://cdn.example.com/video/master.m3u8',
+  );
+  assert.equal(master.type, 'master');
+  assert.equal(master.variants[0].url, 'https://cdn.example.com/video/high/index.m3u8');
+  assert.equal(master.variants[0].width, 1280);
+
+  const encrypted = parseM3u8(
+    `#EXTM3U
+#EXT-X-KEY:METHOD=AES-128,URI="https://cdn.example.com/key"
+#EXTINF:4.0,
+seg0.ts`,
+    'https://cdn.example.com/video/high/index.m3u8',
+  );
+  assert.equal(encrypted.encrypted, true);
+  assert.equal(encrypted.encryptionMethod, 'AES-128');
+});
+
+test('GET /api/download-hls assembles unencrypted HLS segments and rejects encrypted HLS', async () => {
+  const seg1 = Buffer.from('SEG1_BYTES_');
+  const seg2 = Buffer.from('SEG2_BYTES');
+  const hlsOrigin = http.createServer((req, res) => {
+    if (req.url === '/master.m3u8') {
+      res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl' });
+      res.end('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1500000,RESOLUTION=1280x720\nmedia.m3u8\n');
+    } else if (req.url === '/media.m3u8') {
+      res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl' });
+      res.end('#EXTM3U\n#EXTINF:2.0,\nseg1.ts\n#EXTINF:2.0,\nseg2.ts\n#EXT-X-ENDLIST\n');
+    } else if (req.url === '/encrypted.m3u8') {
+      res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl' });
+      res.end('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="k.key"\n#EXTINF:2.0,\nseg1.ts\n');
+    } else if (req.url === '/seg1.ts') {
+      res.writeHead(200, { 'Content-Type': 'video/mp2t' });
+      res.end(seg1);
+    } else if (req.url === '/seg2.ts') {
+      res.writeHead(200, { 'Content-Type': 'video/mp2t' });
+      res.end(seg2);
+    } else {
+      res.writeHead(404);
+      res.end();
+    }
+  });
+  await new Promise((r) => hlsOrigin.listen(0, '127.0.0.1', r));
+  const { port } = hlsOrigin.address();
+
+  try {
+    const okRes = await fetch(
+      `${baseUrl}/api/download-hls?url=${encodeURIComponent(`http://127.0.0.1:${port}/master.m3u8`)}&filename=clip.m3u8`,
+    );
+    assert.equal(okRes.status, 200);
+    assert.equal(okRes.headers.get('content-type'), 'video/mp2t');
+    assert.match(okRes.headers.get('content-disposition') || '', /filename="clip\.ts"/);
+    const body = Buffer.from(await okRes.arrayBuffer());
+    assert.equal(body.toString('utf8'), 'SEG1_BYTES_SEG2_BYTES');
+
+    const encRes = await fetch(
+      `${baseUrl}/api/download-hls?url=${encodeURIComponent(`http://127.0.0.1:${port}/encrypted.m3u8`)}`,
+    );
+    assert.equal(encRes.status, 422);
+  } finally {
+    await new Promise((r) => hlsOrigin.close(r));
+  }
 });
